@@ -163,8 +163,11 @@ class LogicTest {
 
     @Test fun mindMapFollowsIndentation() {
         val node = MuseFormat.mindMap(listOf("- A", "  - B", "    - C", "  - D"), "Root")!!
-        assertEquals("A", node.children.first().label)
-        assertEquals(listOf("B", "D"), node.children.first().children.map { it.label })
+        assertEquals("A", node.label)
+        assertEquals(listOf("B", "D"), node.children.map { it.label })
+        assertEquals("C", node.children.first().children.single().label)
+        val two = MuseFormat.mindMap(listOf("- A", "- B"), "Root")!!
+        assertEquals("Root", two.label)
     }
 
     // ---- On-phone transcription helpers ----
