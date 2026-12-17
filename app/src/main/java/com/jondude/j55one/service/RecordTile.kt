@@ -1,5 +1,6 @@
 package com.jondude.j55one.service
 
+import android.annotation.SuppressLint
 import android.app.PendingIntent
 import android.content.Intent
 import android.os.Build
@@ -23,6 +24,8 @@ class RecordTile : TileService() {
         }
     }
 
+    // The PendingIntent form only exists from Android 14; older phones still need the Intent form.
+    @SuppressLint("StartActivityAndCollapseDeprecated")
     override fun onClick() {
         if (Live.state.value.mode != LiveState.Mode.IDLE) {
             // Already running in the foreground: it can take the order directly.
