@@ -133,7 +133,7 @@ class ScreenshotTest {
 
     @Test fun live() {
         Live.state.value = LiveState(
-            mode = LiveState.Mode.RECORDING, recordingId = "x", elapsedMs = 754_000, micLabel = "J55", marks = 2,
+            mode = LiveState.Mode.RECORDING, recordingId = "x", startedAt = System.currentTimeMillis() - 754_000, elapsedMs = 754_000, micLabel = "J55", marks = 2,
             levels = List(Live.LEVELS) { i -> (0.35f + 0.3f * sin(i / 3.0).toFloat()).coerceIn(0.05f, 1f) },
         )
         shot("06-live", Nav().apply { open(Page.Live) })

@@ -43,7 +43,7 @@ fun LiveScreen(actions: Actions, onBack: () -> Unit) {
             Spacer(Modifier.height(12.dp))
             Text(Fmt.clock(live.elapsedMs), style = T.hero.copy(fontSize = 64.sp), textAlign = TextAlign.Center)
             Text(
-                listOfNotNull(live.micLabel.ifBlank { null }, if (live.paused) "Paused" else null, if (live.marks > 0) "${live.marks} marked" else null).joinToString(" · "),
+                listOfNotNull(if (live.startedAt > 0) "Started ${Fmt.time(live.startedAt)}" else null, live.micLabel.ifBlank { null }, if (live.paused) "Paused" else null, if (live.marks > 0) "${live.marks} marked" else null).joinToString(" · "),
                 style = T.small,
             )
             Spacer(Modifier.height(22.dp))

@@ -205,7 +205,7 @@ class RecorderService : LifecycleService() {
         )
         val fellBack = used != want
         Live.state.value = Live.state.value.copy(
-            mode = LiveState.Mode.RECORDING, recordingId = id, elapsedMs = 0, paused = false, mic = used,
+            mode = LiveState.Mode.RECORDING, recordingId = id, startedAt = now, elapsedMs = 0, paused = false, mic = used,
             micLabel = micLabel(used), levels = emptyList(), marks = 0,
             message = if (fellBack) "Earbuds' mic wasn't available, so the phone's mic is recording." else "",
         )
@@ -311,8 +311,8 @@ class RecorderService : LifecycleService() {
         if (Prefs.spokenConfirm) voice.say("Saved. ${spokenLength(ms)}.")
         if (saved != null && Prefs.autoProcess) Processor.enqueue(this, id)
         Live.state.value = Live.state.value.copy(
-            mode = LiveState.Mode.READY, recordingId = null, paused = false, levels = emptyList(), elapsedMs = 0,
-            message = "Saved ${Exporter.clock(ms)}",
+            mode = LiveState.Mode.READY, recordingId = null, startedAt = 0, paused = false, levels = emptyList(), elapsedMs = 0,
+            message = "Saved ${Exporter.clock(ms)}, stopped at ${Exporter.date(System.currentTimeMillis(), "h:mm a")}",
         )
         setPlayback(false)
         refresh()

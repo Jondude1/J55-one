@@ -7,6 +7,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 data class LiveState(
     val mode: Mode = Mode.IDLE,
     val recordingId: String? = null,
+    /** Wall-clock time this recording started, shown on the live screen. */
+    val startedAt: Long = 0,
     val elapsedMs: Long = 0,
     val paused: Boolean = false,
     val mic: MicSource = MicSource.EARBUDS,
