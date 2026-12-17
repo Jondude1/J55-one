@@ -367,6 +367,7 @@ class RecorderService : LifecycleService() {
 
     private fun refresh() {
         if (Live.state.value.mode == LiveState.Mode.IDLE) return
+        if (ContextCompat.checkSelfPermission(this, android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) return
         runCatching { NotificationManagerCompat.from(this).notify(NOTIF_ID, buildNotification()) }
     }
 

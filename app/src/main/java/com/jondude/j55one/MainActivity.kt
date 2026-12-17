@@ -140,7 +140,7 @@ class MainActivity : ComponentActivity(), Actions {
             nav.open(Page.Live)
         }
         i.getStringExtra(Processor.EXTRA_OPEN)?.let { id ->
-            nm.cancel(Processor.NOTIFY_READY)
+            nm.cancel(Processor.readyNotificationId(id))
             if (store.get(id) != null) {
                 nav.open(Page.Detail(id))
                 if (i.getBooleanExtra(Processor.EXTRA_SEND_TO_MUSE, false)) sendToMuse(id)

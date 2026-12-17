@@ -109,6 +109,9 @@ object Processor {
         store.recordings.value.filter { it.stage == Stage.MUSE }.sortedByDescending { maxOf(it.sentToMuseAt, it.startedAt) }
 
     const val NOTIFY_READY = 7100
+
+    /** Each recording gets its own "Transcript ready" notification, so several can wait at once. */
+    fun readyNotificationId(id: String) = NOTIFY_READY + (id.hashCode() and 0xfff)
 }
 
 class TranscribeWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
@@ -201,7 +204,7 @@ class TranscribeWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker
             .addAction(0, "Send to Muse", open(1, true))
             .setAutoCancel(true)
             .build()
-        runCatching { NotificationManagerCompat.from(ctx).notify(Processor.NOTIFY_READY + (id.hashCode() and 0xfff), n) }
+        runCatching { NotificationManagerCompat.from(ctx).notify(Processor.readyNotificationId(id), n) }
     }
 
     companion object { const val NOTIFY_WORK = 7001 }
