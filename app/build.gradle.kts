@@ -54,9 +54,9 @@ android {
         // Errors fail the build; the report is kept for review in CI.
         abortOnError = true
         checkReleaseBuilds = false
-        // Print every issue in the CI log too.
+        // A plain-text copy that CI prints in its log.
         textReport = true
-        textOutput = file("stdout")
+        textOutput = file("build/reports/lint.txt")
         disable += setOf("GradleDependency", "AndroidGradlePluginVersion", "NewerVersionAvailable", "OldTargetApi")
     }
     testOptions {

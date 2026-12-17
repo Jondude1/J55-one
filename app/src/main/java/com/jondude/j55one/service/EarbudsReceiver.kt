@@ -32,7 +32,7 @@ class EarbudsReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
         Prefs.init(ctx)
         if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) return
-        val device = intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java) ?: return
+        val device = androidx.core.content.IntentCompat.getParcelableExtra(intent, BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java) ?: return
         val name = runCatching { device.name }.getOrNull()
         if (!matches(name, Prefs.earbudName)) return
         val nm = NotificationManagerCompat.from(ctx)

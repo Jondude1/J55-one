@@ -99,7 +99,7 @@ class RecorderService : LifecycleService() {
         session = MediaSession(this, "J55One").apply {
             setCallback(object : MediaSession.Callback() {
                 override fun onMediaButtonEvent(mediaButtonIntent: Intent): Boolean {
-                    val ev = mediaButtonIntent.getParcelableExtra(Intent.EXTRA_KEY_EVENT, KeyEvent::class.java) ?: return false
+                    val ev = androidx.core.content.IntentCompat.getParcelableExtra(mediaButtonIntent, Intent.EXTRA_KEY_EVENT, KeyEvent::class.java) ?: return false
                     if (ev.action == KeyEvent.ACTION_DOWN && ev.repeatCount == 0) onKey(ev.keyCode)
                     return true
                 }
