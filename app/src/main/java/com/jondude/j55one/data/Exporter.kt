@@ -163,7 +163,7 @@ object Exporter {
 
     /** What the earbuds read back when asked: the point first, then what to do. */
     fun spoken(r: Recording): String = buildString {
-        val s = r.summary ?: return@buildString append("${r.title}. There's no summary yet.")
+        val s = r.summary ?: run { append("${r.title}. There's no summary yet."); return@buildString }
         append(r.title).append(". ")
         val body = s.keyPoints.ifEmpty {
             stripMarkdown(s.markdown).lines().map { it.trim().removePrefix("• ") }.filter { it.length > 3 }.take(6)
