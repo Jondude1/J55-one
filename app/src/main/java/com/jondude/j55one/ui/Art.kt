@@ -65,13 +65,17 @@ object Fmt {
 
     fun date(ms: Long) = Exporter.date(ms, "EEE, MMM d · h:mm a")
 
+    fun time(ms: Long) = Exporter.date(ms, "h:mm a")
+
+    /** "Thu, Dec 17, 11:50 AM to 12:42 PM" for lists. */
+    fun span(r: Recording) = Exporter.span(r, dateFmt = "MMM d")
+
     fun stage(r: Recording): String = when (r.stage) {
         Stage.RECORDING -> "Recording"
-        Stage.SAVED -> "Saved on your phone"
-        Stage.WAITING -> "Waiting for Nexus"
-        Stage.UPLOADING -> "Sending to Nexus"
-        Stage.TRANSCRIBING -> "Transcribing"
-        Stage.SUMMARIZING -> "Writing the summary"
+        Stage.SAVED -> "Saved, waiting its turn"
+        Stage.PREPARING -> "Getting speech models"
+        Stage.TRANSCRIBING -> if (r.progress >= 0f) "Transcribing ${(r.progress * 100).toInt()}%" else "Transcribing"
+        Stage.MUSE -> if (r.sentToMuseAt > 0) "Waiting for Muse's answer" else "Ready for Muse"
         Stage.DONE -> "Ready"
         Stage.FAILED -> "Needs a look"
     }
@@ -79,7 +83,8 @@ object Fmt {
     fun stageColor(s: Stage): Color = when (s) {
         Stage.DONE -> C.good
         Stage.FAILED -> C.bad
-        Stage.WAITING, Stage.SAVED -> C.warn
+        Stage.SAVED -> C.warn
+        Stage.MUSE -> C.violetLight
         else -> C.violetLight
     }
 }

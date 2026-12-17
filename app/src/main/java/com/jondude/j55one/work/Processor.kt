@@ -1,177 +1,208 @@
 package com.jondude.j55one.work
 
+import android.Manifest
+import android.app.PendingIntent
 import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
 import androidx.work.BackoffPolicy
-import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingWorkPolicy
-import androidx.work.NetworkType
+import androidx.work.ForegroundInfo
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import com.jondude.j55one.J55App
+import com.jondude.j55one.MainActivity
+import com.jondude.j55one.R
+import com.jondude.j55one.asr.ModelFiles
+import com.jondude.j55one.asr.Transcriber
 import com.jondude.j55one.data.Exporter
 import com.jondude.j55one.data.Prefs
 import com.jondude.j55one.data.Recording
 import com.jondude.j55one.data.Stage
 import com.jondude.j55one.data.Store
-import com.jondude.j55one.net.Nexus
-import com.jondude.j55one.net.Nexus.toSegment
-import com.jondude.j55one.net.Nexus.toSummary
-import com.jondude.j55one.net.NexusError
-import kotlinx.coroutines.delay
+import com.jondude.j55one.muse.MuseFormat
+import com.jondude.j55one.muse.MuseHandoff
+import kotlinx.coroutines.flow.MutableStateFlow
 import java.util.concurrent.TimeUnit
 
-/** Sends recordings to Nexus and brings back transcripts and summaries, retrying until Nexus can be reached. */
+/**
+ * Takes a recording from audio to a finished note: transcribed on the phone, then handed to the Muse app
+ * for the summary, then filed when Muse's answer is shared back.
+ */
 object Processor {
     private const val KEY_ID = "id"
+    const val EXTRA_SEND_TO_MUSE = "send_to_muse"
+    const val EXTRA_OPEN = "open_recording"
 
-    fun enqueue(ctx: Context, id: String, delaySeconds: Long = 0) {
-        val req = OneTimeWorkRequestBuilder<ProcessWorker>()
+    /** A transcript that just finished while J55 One is on screen, so it can open Muse right away. */
+    val justReady = MutableStateFlow<String?>(null)
+
+    /** Transcribes one recording at a time, in order, so the phone never runs two big models at once. */
+    fun enqueue(ctx: Context, id: String) {
+        val req = OneTimeWorkRequestBuilder<TranscribeWorker>()
             .setInputData(workDataOf(KEY_ID to id))
-            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
-            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
-            .apply { if (delaySeconds > 0) setInitialDelay(delaySeconds, TimeUnit.SECONDS) }
-            .addTag("process")
+            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 1, TimeUnit.MINUTES)
+            .addTag("transcribe")
+            .addTag("transcribe-$id")
             .build()
-        WorkManager.getInstance(ctx).enqueueUniqueWork("process-$id", ExistingWorkPolicy.REPLACE, req)
-    }
-
-    /** Ask for another summary of a finished recording with a different template. */
-    fun resummarize(ctx: Context, store: Store, id: String, templateId: String) {
-        store.update(id) { it.copy(pendingSummary = templateId, stage = Stage.SUMMARIZING, stageDetail = "Writing a new summary", progress = -1f) }
-        enqueue(ctx, id)
+        WorkManager.getInstance(ctx).enqueueUniqueWork("transcribe", ExistingWorkPolicy.APPEND_OR_REPLACE, req)
     }
 
     fun retry(ctx: Context, store: Store, id: String) {
-        store.update(id) { it.copy(stage = Stage.SAVED, stageDetail = "", jobId = "") }
-        enqueue(ctx, id)
-    }
-
-    fun id(params: WorkerParameters) = params.inputData.getString(KEY_ID)
-
-    /** Saves the write-up as a note in the Obsidian vault on Nexus. Quiet if Nexus is away; it's saved next time. */
-    suspend fun saveToVault(store: Store, id: String): String? {
-        val r = store.get(id) ?: return null
-        if (r.stage != Stage.DONE) return null
-        val tname = store.template(r.summary?.template ?: r.template).name
-        val md = Exporter.markdown(r, tname, frontMatter = true)
-        val path = Nexus.saveToVault(Exporter.vaultFileName(r), md, r.vaultPath)
-        store.update(id) { it.copy(vaultPath = path) }
-        return path
-    }
-
-    /** Applies a finished job to the recording. Pure, so it's tested without Android. */
-    fun apply(r: Recording, job: Nexus.Job, templateId: String, now: Long = System.currentTimeMillis()): Recording {
-        val res = job.result ?: return r
-        var next = r
-        if (res.segments.isNotEmpty()) {
-            next = next.copy(segments = res.segments.map { it.toSegment() }, language = res.language.ifBlank { r.language })
-            if (r.durationMs <= 0 && res.durationMs > 0) next = next.copy(durationMs = res.durationMs)
-        }
-        res.summary?.let { s ->
-            val sum = s.toSummary(templateId, now)
-            val list = next.summaries + sum
-            next = next.copy(summaries = list, selectedSummary = list.lastIndex)
-            if (!r.titleEdited && s.title.isNotBlank()) next = next.copy(title = s.title.trim().take(90))
-        }
-        return next.copy(stage = Stage.DONE, stageDetail = "", progress = -1f, jobId = "", pendingSummary = "")
-    }
-
-    fun stageOf(status: String): Stage = when (status) {
-        "queued", "uploading" -> Stage.UPLOADING
-        "transcribing", "speakers" -> Stage.TRANSCRIBING
-        "summarizing" -> Stage.SUMMARIZING
-        "done" -> Stage.DONE
-        "error" -> Stage.FAILED
-        else -> Stage.TRANSCRIBING
-    }
-
-    fun detailOf(job: Nexus.Job): String = job.detail.ifBlank {
-        when (job.status) {
-            "queued" -> "Waiting its turn on Nexus"
-            "transcribing" -> "Transcribing"
-            "speakers" -> "Telling speakers apart"
-            "summarizing" -> "Writing the summary"
-            else -> ""
+        val r = store.get(id) ?: return
+        if (r.segments.isEmpty()) {
+            store.update(id) { it.copy(stage = Stage.SAVED, stageDetail = "", progress = -1f) }
+            enqueue(ctx, id)
+        } else {
+            store.update(id) { it.copy(stage = Stage.MUSE, stageDetail = "", pendingSummary = it.pendingSummary.ifBlank { it.template }) }
         }
     }
+
+    /** Ask for another summary with a different template: the next handoff to Muse uses it. */
+    fun requestSummary(store: Store, id: String, templateId: String) {
+        store.update(id) { it.copy(pendingSummary = templateId, stage = if (it.segments.isEmpty()) it.stage else Stage.MUSE) }
+    }
+
+    /** The messages to hand Muse for this recording's waiting summary. Usually one. */
+    fun museMessages(store: Store, r: Recording): List<String> {
+        val t = store.template(r.pendingSummary.ifBlank { r.template })
+        val req = MuseFormat.summaryRequest(r, t, Prefs.vocabulary)
+        val max = Prefs.museMaxChars
+        return if (max > 0) MuseFormat.split(req, max) else listOf(req)
+    }
+
+    fun sendToMuse(ctx: Context, store: Store, id: String, part: Int = 0): MuseHandoff.Outcome {
+        val r = store.get(id) ?: return MuseHandoff.Outcome.FAILED
+        val msgs = museMessages(store, r)
+        val out = MuseHandoff.send(ctx, msgs[part.coerceIn(0, msgs.lastIndex)])
+        if (out != MuseHandoff.Outcome.FAILED) store.update(id) { it.copy(sentToMuseAt = System.currentTimeMillis()) }
+        return out
+    }
+
+    sealed class Received {
+        data class Filed(val recordingId: String) : Received()
+        /** Looks like a summary but names no recording: ask which one. */
+        data class NeedsRecording(val text: String) : Received()
+        object NotASummary : Received()
+    }
+
+    /** Files text shared back from Muse. [chosenId] answers "which recording?" when the text has no reference. */
+    fun receive(store: Store, text: String, chosenId: String? = null): Received {
+        val reply = MuseFormat.parse(text)
+        val target = chosenId?.let { store.get(it) } ?: MuseFormat.match(reply.ref, store.recordings.value)
+        if (target == null) {
+            return if (reply.looksLikeSummary || reply.markdown.length > 200) Received.NeedsRecording(text) else Received.NotASummary
+        }
+        store.update(target.id) { MuseFormat.apply(it, reply) }
+        return Received.Filed(target.id)
+    }
+
+    /** Recordings waiting on Muse, newest first: the likely home for an answer with no reference. */
+    fun waitingOnMuse(store: Store): List<Recording> =
+        store.recordings.value.filter { it.stage == Stage.MUSE }.sortedByDescending { maxOf(it.sentToMuseAt, it.startedAt) }
+
+    const val NOTIFY_READY = 7100
 }
 
-class ProcessWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
+class TranscribeWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
+    private val app get() = applicationContext as J55App
 
     override suspend fun doWork(): Result {
         Prefs.init(applicationContext)
-        val store = (applicationContext as J55App).store
-        val id = Processor.id(params = workerParams) ?: return Result.failure()
-        var r = store.get(id) ?: return Result.failure()
-        if (r.stage == Stage.RECORDING) return Result.success()
-        val needsTranscript = r.segments.isEmpty()
-        val templateId = r.pendingSummary.ifBlank { r.template }
-        if (!needsTranscript && r.pendingSummary.isBlank() && r.jobId.isBlank()) {
-            if (r.stage != Stage.DONE) store.update(id) { it.copy(stage = Stage.DONE, stageDetail = "") }
-            return Result.success()
+        val store = app.store
+        val id = inputData.getString("id") ?: return Result.failure()
+        val r = store.get(id) ?: return Result.success()
+        if (r.stage == Stage.RECORDING || r.segments.isNotEmpty()) return Result.success()
+        val audio = store.audio(r)
+        if (!audio.exists() || audio.length() == 0L) {
+            store.update(id) { it.copy(stage = Stage.FAILED, stageDetail = "The audio file is missing.") }
+            return Result.failure()
         }
-        try {
-            if (Nexus.discover() == null) throw NexusError(0, "unreachable")
-            if (r.jobId.isBlank()) {
-                val template = store.template(templateId)
-                val jobId = if (needsTranscript) {
-                    val audio = store.audio(r)
-                    if (!audio.exists() || audio.length() == 0L) {
-                        store.update(id) { it.copy(stage = Stage.FAILED, stageDetail = "The audio file is missing.") }
-                        return Result.failure()
-                    }
-                    store.update(id) { it.copy(stage = Stage.UPLOADING, stageDetail = "Sending to Nexus", progress = -1f) }
-                    Nexus.submit(r, audio, template)
-                } else {
-                    Nexus.summarize(r, template)
+        runCatching { setForeground(foreground("Getting ready", r.title, -1f)) }
+
+        val root = applicationContext.filesDir
+        if (!ModelFiles.allReady(root)) {
+            store.update(id) { it.copy(stage = Stage.PREPARING, stageDetail = "Downloading the speech models (one time)", progress = -1f) }
+            if (!ModelFiles.ensure(root)) {
+                store.update(id) {
+                    it.copy(stage = Stage.SAVED, stageDetail = "Waiting for internet to download the speech models, one time only.")
                 }
-                r = store.update(id) { it.copy(jobId = jobId) } ?: return Result.failure()
-            }
-            // Follow the job for up to eight minutes, then hand over to a fresh worker (Android caps each at ten).
-            val until = System.currentTimeMillis() + 8 * 60_000
-            while (System.currentTimeMillis() < until) {
-                val job = try {
-                    Nexus.job(r.jobId)
-                } catch (e: NexusError) {
-                    if (e.code == 404) {
-                        // Nexus restarted and forgot the job: send it again.
-                        store.update(id) { it.copy(jobId = "") }
-                        Processor.enqueue(applicationContext, id, 5)
-                        return Result.success()
-                    }
-                    throw e
-                }
-                when (job.status) {
-                    "done" -> {
-                        val done = store.update(id) { Processor.apply(it, job, templateId) }
-                        if (done != null && Prefs.saveToVault) runCatching { Processor.saveToVault(store, id) }
-                        return Result.success()
-                    }
-                    "error" -> {
-                        store.update(id) { it.copy(stage = Stage.FAILED, stageDetail = job.error.ifBlank { "Nexus couldn't finish this one." }, jobId = "", pendingSummary = "") }
-                        return Result.failure()
-                    }
-                    else -> store.update(id) {
-                        it.copy(stage = Processor.stageOf(job.status), stageDetail = Processor.detailOf(job), progress = job.progress)
-                    }
-                }
-                delay(4_000)
-            }
-            Processor.enqueue(applicationContext, id, 15)
-            return Result.success()
-        } catch (e: NexusError) {
-            return if (e.code == 0) {
-                store.update(id) { it.copy(stage = Stage.WAITING, stageDetail = Nexus.explain(e)) }
-                Result.retry()
-            } else {
-                store.update(id) { it.copy(stage = Stage.FAILED, stageDetail = Nexus.explain(e), jobId = "", pendingSummary = "") }
-                Result.failure()
+                return Result.retry()
             }
         }
+
+        store.update(id) { it.copy(stage = Stage.TRANSCRIBING, stageDetail = "Transcribing", progress = 0f) }
+        var lastSave = 0L
+        val segments = try {
+            Transcriber(root).use { tr ->
+                tr.run(audio, r.durationMs, isStopped = { isStopped }) { p, at ->
+                    val now = System.currentTimeMillis()
+                    if (now - lastSave > 1_500) {
+                        lastSave = now
+                        store.update(id) { it.copy(progress = p, stageDetail = "Transcribing · ${Exporter.clock(at)} of ${Exporter.clock(r.durationMs)}") }
+                        runCatching { setForegroundAsync(foreground("Transcribing", r.title, p)) }
+                    }
+                }
+            }
+        } catch (e: Throwable) {
+            if (isStopped) return Result.retry()
+            store.update(id) { it.copy(stage = Stage.FAILED, stageDetail = "Couldn't transcribe it: ${e.message ?: e.javaClass.simpleName}", progress = -1f) }
+            return Result.failure()
+        }
+        if (isStopped) {
+            store.update(id) { it.copy(stage = Stage.SAVED, stageDetail = "Paused; it'll pick up again on its own", progress = -1f) }
+            return Result.retry()
+        }
+        if (segments.isEmpty()) {
+            store.update(id) { it.copy(stage = Stage.DONE, stageDetail = "No speech was found in this recording.", progress = -1f) }
+            return Result.success()
+        }
+        store.update(id) {
+            it.copy(segments = segments, stage = Stage.MUSE, stageDetail = "", progress = -1f, pendingSummary = it.pendingSummary.ifBlank { it.template })
+        }
+        Processor.justReady.value = id
+        notifyReady(id, store.get(id)?.title ?: r.title)
+        return Result.success()
     }
 
-    private val workerParams = params
+    private fun foreground(title: String, text: String, p: Float): ForegroundInfo {
+        val n = NotificationCompat.Builder(applicationContext, J55App.CHANNEL_WORK)
+            .setSmallIcon(R.drawable.ic_stat_j55)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setOngoing(true)
+            .setSilent(true)
+            .apply { if (p >= 0) setProgress(1000, (p * 1000).toInt(), false) else setProgress(0, 0, true) }
+            .build()
+        return ForegroundInfo(NOTIFY_WORK, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+    }
+
+    private fun notifyReady(id: String, title: String) {
+        val ctx = applicationContext
+        if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+        fun open(code: Int, send: Boolean) = PendingIntent.getActivity(
+            ctx, id.hashCode() * 2 + code,
+            Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                .putExtra(Processor.EXTRA_OPEN, id).putExtra(Processor.EXTRA_SEND_TO_MUSE, send),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val n = NotificationCompat.Builder(ctx, J55App.CHANNEL_READY)
+            .setSmallIcon(R.drawable.ic_stat_j55)
+            .setContentTitle("Transcript ready")
+            .setContentText("$title · tap Send to Muse for the summary")
+            .setContentIntent(open(0, false))
+            .addAction(0, "Send to Muse", open(1, true))
+            .setAutoCancel(true)
+            .build()
+        runCatching { NotificationManagerCompat.from(ctx).notify(Processor.NOTIFY_READY + (id.hashCode() and 0xfff), n) }
+    }
+
+    companion object { const val NOTIFY_WORK = 7001 }
 }

@@ -52,7 +52,6 @@ import com.jondude.j55one.data.MicSource
 import com.jondude.j55one.data.Passage
 import com.jondude.j55one.data.Recording
 import com.jondude.j55one.data.Store
-import com.jondude.j55one.net.Nexus
 import com.jondude.j55one.update.Updater
 import kotlinx.coroutines.flow.MutableStateFlow
 
@@ -69,25 +68,37 @@ interface Actions {
     fun readAloud(r: Recording) {}
     fun stopReading() {}
     fun addToCalendar(r: Recording, item: ActionItem) {}
+    /** Picks the template for the next summary; the next handoff to Muse uses it. */
     fun resummarize(id: String, templateId: String) {}
     fun retry(id: String) {}
-    fun saveToVault(id: String) {}
+    /** Opens Muse with this recording's transcript and the template's instructions. */
+    fun sendToMuse(id: String, part: Int = 0) {}
+    /** Files Muse's answer from the clipboard on this recording. */
+    fun pasteFromMuse(id: String) {}
+    /** Files an answer that named no recording on the one picked. */
+    fun fileAnswer(text: String, id: String) {}
+    /** Hands a question and the passages found to Muse. */
+    fun askMuse(question: String, passages: List<Passage>) {}
+    fun exportNow(id: String) {}
+    fun pickExportFolder() {}
     fun delete(id: String) {}
     fun importAudio() {}
-    fun checkNexus() {}
+    fun downloadModels() {}
+    fun pickMuseApp(key: String) {}
     fun checkUpdate() {}
     fun installUpdate() {}
-    suspend fun ask(question: String): AskOutcome = AskOutcome("", emptyList(), "Ask isn't set up here.")
 }
-
-data class AskOutcome(val answer: String, val sources: List<Passage>, val error: String = "", val model: String = "")
 
 /** Small bits of state the activity refreshes and the screens read. */
 object UiState {
     val earbuds = MutableStateFlow<EarbudsInfo?>(null)
-    val nexus = MutableStateFlow<Nexus.Status?>(null)
-    val nexusMessage = MutableStateFlow("")
     val reading = MutableStateFlow(false)
+    /** A short line shown at the bottom of the screen, like "Opened Muse with it". */
+    val toast = MutableStateFlow("")
+    /** Apps that take shared text, for picking where transcripts go, as (label, key, isMuse). */
+    val shareTargets = MutableStateFlow<List<Triple<String, String, Boolean>>>(emptyList())
+    /** Text shared in that looks like a summary but names no recording. */
+    val unmatched = MutableStateFlow<String?>(null)
 }
 
 enum class Tab(val label: String, val icon: ImageVector) {
@@ -135,10 +146,27 @@ fun J55Ui(store: Store, actions: Actions, nav: Nav = remember { Nav() }) {
                         }
                     }
                     if (top == null) BottomNav(nav, Modifier.align(Alignment.BottomCenter))
+                    Toast(Modifier.align(Alignment.BottomCenter).padding(bottom = if (top == null) 104.dp else 24.dp))
                 }
+                UnmatchedAnswer(store, actions)
             }
         }
     }
+}
+
+@Composable
+private fun Toast(modifier: Modifier) {
+    val msg by UiState.toast.collectAsState()
+    androidx.compose.runtime.LaunchedEffect(msg) {
+        if (msg.isNotBlank()) { kotlinx.coroutines.delay(4_500); UiState.toast.value = "" }
+    }
+    if (msg.isBlank()) return
+    Box(
+        modifier.navigationBarsPadding().padding(horizontal = 24.dp)
+            .glass(RoundedCornerShape(18.dp), fill = androidx.compose.ui.graphics.SolidColor(Color(0xF0211F45)))
+            .clickable { UiState.toast.value = "" }
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+    ) { Text(msg, style = T.body) }
 }
 
 @Composable
@@ -216,3 +244,31 @@ fun TopBar(title: String, onBack: () -> Unit, modifier: Modifier = Modifier, tra
 
 @Composable
 fun rememberSaveableText(initial: String = "") = rememberSaveable { mutableStateOf(initial) }
+
+/** Muse's answer came back without its reference line: ask which recording it belongs to, waiting ones first. */
+@Composable
+private fun UnmatchedAnswer(store: Store, actions: Actions) {
+    val text by UiState.unmatched.collectAsState()
+    val pending = text ?: return
+    val recs by store.recordings.collectAsState()
+    val choices = remember(recs) {
+        val waiting = recs.filter { it.stage == com.jondude.j55one.data.Stage.MUSE }.sortedByDescending { maxOf(it.sentToMuseAt, it.startedAt) }
+        (waiting + recs.filter { it !in waiting && it.segments.isNotEmpty() }).take(8)
+    }
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = { UiState.unmatched.value = null },
+        containerColor = C.bg1,
+        title = { Text("Which recording is this answer for?", style = T.title) },
+        text = {
+            Column {
+                if (choices.isEmpty()) Text("There are no transcribed recordings to file it on yet.", style = T.body)
+                choices.forEach { r ->
+                    SettingRow(r.title, sub = Fmt.span(r), onClick = { actions.fileAnswer(pending, r.id) })
+                }
+            }
+        },
+        confirmButton = {
+            androidx.compose.material3.TextButton({ UiState.unmatched.value = null }) { Text("Not now", style = T.body) }
+        },
+    )
+}

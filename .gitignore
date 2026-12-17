@@ -6,3 +6,4 @@ local.properties
 __pycache__/
 .venv/
 .pytest_cache/
+app/libs/*.aar

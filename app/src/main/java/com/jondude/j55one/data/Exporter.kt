@@ -16,6 +16,18 @@ object Exporter {
         return if (h > 0) "%d:%02d:%02d".format(h, m, sec) else "%d:%02d".format(m, sec)
     }
 
+    /**
+     * Start and stop on one line, like "Thu, Dec 17 2026, 11:50 AM to 12:42 PM".
+     * The stop carries its own date when it's on a later day. Still recording reads "started at …".
+     */
+    fun span(r: Recording, tz: TimeZone = TimeZone.getDefault(), dateFmt: String = "EEE, MMM d yyyy", timeFmt: String = "h:mm a"): String {
+        val start = date(r.startedAt, "$dateFmt, $timeFmt", tz)
+        val end = r.stoppedAt
+        if (end <= 0) return "started $start"
+        val sameDay = date(r.startedAt, "yyyyMMdd", tz) == date(end, "yyyyMMdd", tz)
+        return start + " to " + if (sameDay) date(end, timeFmt, tz) else date(end, "$dateFmt, $timeFmt", tz)
+    }
+
     fun srtTime(ms: Long): String {
         val t = ms.coerceAtLeast(0)
         return "%02d:%02d:%02d,%03d".format(t / 3_600_000, (t / 60_000) % 60, (t / 1000) % 60, t % 1000)
@@ -61,6 +73,8 @@ object Exporter {
                 append("---\n")
                 append("title: \"").append(r.title.replace("\"", "'")).append("\"\n")
                 append("date: ").append(date(r.startedAt, "yyyy-MM-dd'T'HH:mm", tz)).append('\n')
+                append("started: ").append(date(r.startedAt, "yyyy-MM-dd'T'HH:mm:ss", tz)).append('\n')
+                if (r.stoppedAt > 0) append("stopped: ").append(date(r.stoppedAt, "yyyy-MM-dd'T'HH:mm:ss", tz)).append('\n')
                 append("duration: ").append(clock(r.durationMs)).append('\n')
                 if (r.speakers.isNotEmpty()) append("speakers: [").append(r.speakers.joinToString(", ") { "\"" + r.speakerName(it).replace("\"", "'") + "\"" }).append("]\n")
                 if (templateName.isNotBlank()) append("template: \"").append(templateName).append("\"\n")
@@ -69,7 +83,7 @@ object Exporter {
                 append("---\n\n")
             }
             append("# ").append(r.title).append("\n\n")
-            append("*").append(date(r.startedAt, "EEEE, MMMM d, yyyy 'at' h:mm a", tz)).append(" · ").append(clock(r.durationMs)).append("*\n\n")
+            append("*").append(span(r, tz, "EEEE, MMMM d, yyyy")).append(" · ").append(clock(r.durationMs)).append("*\n\n")
             if (s != null) {
                 if (s.markdown.isNotBlank()) append(s.markdown.trim()).append("\n\n")
                 if (s.actionItems.isNotEmpty()) {
@@ -120,7 +134,7 @@ object Exporter {
 
     fun plainText(r: Recording): String = buildString {
         append(r.title).append('\n')
-        append(date(r.startedAt)).append(" · ").append(clock(r.durationMs)).append("\n\n")
+        append(span(r)).append(" · ").append(clock(r.durationMs)).append("\n\n")
         r.summary?.let { s ->
             append(stripMarkdown(s.markdown)).append("\n\n")
             if (s.actionItems.isNotEmpty()) {

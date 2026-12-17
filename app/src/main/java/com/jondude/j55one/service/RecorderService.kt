@@ -307,7 +307,7 @@ class RecorderService : LifecycleService() {
         routing.closeEarbudsMic()
         recorder = null
         current = null
-        val saved = app.store.update(id) { it.copy(stage = Stage.SAVED, durationMs = ms, stageDetail = "") }
+        val saved = app.store.update(id) { it.copy(stage = Stage.SAVED, durationMs = ms, endedAt = System.currentTimeMillis(), stageDetail = "") }
         if (Prefs.spokenConfirm) voice.say("Saved. ${spokenLength(ms)}.")
         if (saved != null && Prefs.autoProcess) Processor.enqueue(this, id)
         Live.state.value = Live.state.value.copy(
@@ -387,7 +387,7 @@ class RecorderService : LifecycleService() {
         if (id != null) {
             // Asked to stop mid-recording (rare): keep everything recorded so far.
             recorder?.let { r -> runCatching { r.finish(File(app.store.dir(id), "audio.aac")) } }
-            app.store.update(id) { it.copy(stage = Stage.SAVED, durationMs = elapsed()) }
+            app.store.update(id) { it.copy(stage = Stage.SAVED, durationMs = elapsed(), endedAt = System.currentTimeMillis()) }
             Processor.enqueue(this, id)
         }
         routing.closeEarbudsMic()

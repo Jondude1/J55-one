@@ -82,6 +82,10 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.6.3")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    // Reads the speech model archives (tar.bz2) downloaded on first use.
+    implementation("org.apache.commons:commons-compress:1.26.2")
+    // On-phone speech recognition, voice activity and speaker matching. CI downloads the AAR into app/libs.
+    implementation(files("libs/sherpa-onnx-2.0.3.aar"))
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")

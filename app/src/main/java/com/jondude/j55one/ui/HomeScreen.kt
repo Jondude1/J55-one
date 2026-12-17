@@ -155,7 +155,7 @@ fun HomeScreen(store: Store, actions: Actions, nav: Nav) {
         Spacer(Modifier.height(14.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             Tile(Icons.Rounded.DashboardCustomize, "Templates", "${store.allTemplates().size} styles", Modifier.weight(1f), onClick = { nav.open(Page.Templates) })
-            Tile(Icons.Rounded.CloudDone, "Save to vault", if (Prefs.saveToVault) "On" else "Off", Modifier.weight(1f), toggle = Prefs.saveToVault, onToggle = { Prefs.saveToVault = it })
+            Tile(Icons.Rounded.CloudDone, "Save to folder", if (Prefs.exportFolder.isBlank()) "Pick a folder" else if (Prefs.autoExport) "On" else "Off", Modifier.weight(1f), toggle = Prefs.exportFolder.isNotBlank() && Prefs.autoExport, onToggle = { if (Prefs.exportFolder.isBlank()) actions.pickExportFolder() else Prefs.autoExport = it })
         }
         Spacer(Modifier.height(22.dp))
 
@@ -241,7 +241,7 @@ fun RecordingCard(r: com.jondude.j55one.data.Recording, onClick: () -> Unit, mod
             Column(Modifier.weight(1f)) {
                 Text(r.summary?.title?.takeIf { it.isNotBlank() && !r.titleEdited } ?: r.title, style = T.head, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Spacer(Modifier.height(2.dp))
-                Text("${Fmt.date(r.startedAt)} · ${Fmt.length(r.durationMs)}", style = T.small, maxLines = 1)
+                Text("${Fmt.span(r)} · ${Fmt.length(r.durationMs)}", style = T.small, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             if (r.highlights.isNotEmpty()) {
                 Icon(Icons.Rounded.Bookmark, contentDescription = "${r.highlights.size} marks", tint = C.violetLight, modifier = Modifier.size(18.dp))

@@ -13,9 +13,6 @@ enum class TapAction(val label: String) {
 }
 
 object Prefs {
-    const val DEFAULT_NEXUS = "100.65.202.81"
-    const val PORT = 8767
-
     private lateinit var p: SharedPreferences
     /** Bumped on every change so Compose screens redraw. */
     val version = MutableStateFlow(0)
@@ -25,33 +22,13 @@ object Prefs {
     }
 
     private fun str(k: String, d: String) = if (::p.isInitialized) p.getString(k, d) ?: d else d
+    private fun int(k: String, d: Int) = if (::p.isInitialized) p.getInt(k, d) else d
     private fun bool(k: String, d: Boolean) = if (::p.isInitialized) p.getBoolean(k, d) else d
     private fun put(block: SharedPreferences.Editor.() -> Unit) {
         if (!::p.isInitialized) return
         p.edit().apply(block).apply()
         version.value++
     }
-
-    /** Nexus's address on the tailnet. Found on its own unless Jon typed one. */
-    var nexusHost: String
-        get() = str("nexus_host", DEFAULT_NEXUS)
-        set(v) = put { putString("nexus_host", v.trim()) }
-    var nexusHostTyped: Boolean
-        get() = bool("nexus_typed", false)
-        set(v) = put { putBoolean("nexus_typed", v) }
-    var token: String
-        get() = str("token", "")
-        set(v) = put { putString("token", v.trim()) }
-
-    val baseUrl: String
-        get() {
-            val h = nexusHost.ifBlank { DEFAULT_NEXUS }
-            return when {
-                h.startsWith("http://") || h.startsWith("https://") -> h.trimEnd('/')
-                h.contains(":") && !h.contains("::") -> "http://$h"
-                else -> "http://$h:$PORT"
-            }
-        }
 
     var mic: MicSource
         get() = runCatching { MicSource.valueOf(str("mic", MicSource.EARBUDS.name)) }.getOrDefault(MicSource.EARBUDS)
@@ -84,10 +61,7 @@ object Prefs {
         get() = runCatching { TapAction.valueOf(str("tap_left_double", TapAction.MARK.name)) }.getOrDefault(TapAction.MARK)
         set(v) = put { putString("tap_left_double", v.name) }
 
-    /** "" means let Nexus work out the language. */
-    var language: String
-        get() = str("language", "")
-        set(v) = put { putString("language", v) }
+    /** Names and words the transcript and Muse should spell right, one per line or comma separated. */
     var vocabulary: String
         get() = str("vocabulary", "")
         set(v) = put { putString("vocabulary", v) }
@@ -95,14 +69,31 @@ object Prefs {
         get() = str("template", Templates.DEFAULT_ID)
         set(v) = put { putString("template", v) }
 
-    /** Who writes summaries and answers: "muse" (Muse Code on Nexus, on your Muse plan) or "local" (the local model on Nexus). */
-    var engine: String
-        get() = str("engine", "muse")
-        set(v) = put { putString("engine", v) }
+    /**
+     * The app J55 One hands transcripts to, as "package/activity". Blank means find the Muse app on its own,
+     * and fall back to the share sheet if it isn't installed.
+     */
+    var museTarget: String
+        get() = str("muse_target", "")
+        set(v) = put { putString("muse_target", v) }
 
-    var saveToVault: Boolean
-        get() = bool("vault", true)
-        set(v) = put { putBoolean("vault", v) }
+    /** Longest message handed to Muse at once. 0 sends the whole thing as one message. */
+    var museMaxChars: Int
+        get() = int("muse_max_chars", 0)
+        set(v) = put { putInt("muse_max_chars", v) }
+
+    /** Open Muse with the transcript as soon as it's ready, instead of waiting for a tap. */
+    var openMuseWhenReady: Boolean
+        get() = bool("open_muse_ready", false)
+        set(v) = put { putBoolean("open_muse_ready", v) }
+
+    /** A folder picked in Files (a tree URI) where finished notes are saved as Markdown, like an Obsidian vault. */
+    var exportFolder: String
+        get() = str("export_folder", "")
+        set(v) = put { putString("export_folder", v) }
+    var autoExport: Boolean
+        get() = bool("auto_export", false)
+        set(v) = put { putBoolean("auto_export", v) }
     var autoProcess: Boolean
         get() = bool("auto_process", true)
         set(v) = put { putBoolean("auto_process", v) }

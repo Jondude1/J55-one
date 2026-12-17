@@ -18,6 +18,8 @@ class J55App : Application() {
     companion object {
         const val CHANNEL_LIVE = "live"
         const val CHANNEL_PROMPT = "prompt"
+        const val CHANNEL_WORK = "work"
+        const val CHANNEL_READY = "ready"
     }
 
     override fun onCreate() {
@@ -34,6 +36,17 @@ class J55App : Application() {
         nm.createNotificationChannel(
             NotificationChannel(CHANNEL_PROMPT, "Earbuds connected", NotificationManager.IMPORTANCE_DEFAULT).apply {
                 description = "Offers to get ready when your J55 earbuds connect"
+            },
+        )
+        nm.createNotificationChannel(
+            NotificationChannel(CHANNEL_WORK, "Transcribing", NotificationManager.IMPORTANCE_LOW).apply {
+                description = "Shows while a recording is being transcribed on your phone"
+                setShowBadge(false)
+            },
+        )
+        nm.createNotificationChannel(
+            NotificationChannel(CHANNEL_READY, "Transcript ready", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                description = "Tells you when a transcript is ready to send to Muse"
             },
         )
         recover()

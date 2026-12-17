@@ -6,15 +6,14 @@ import kotlinx.serialization.Serializable
 @Serializable
 enum class Stage {
     RECORDING,      // still being captured
-    SAVED,          // audio is safe on the phone, waiting to be sent to Nexus
-    WAITING,        // Nexus couldn't be reached; will try again on its own
-    UPLOADING,
-    TRANSCRIBING,
-    SUMMARIZING,
+    SAVED,          // audio is safe on the phone, waiting its turn to be transcribed
+    PREPARING,      // fetching the speech models the first time
+    TRANSCRIBING,   // turning speech into text on the phone
+    MUSE,           // the transcript is ready; the summary waits on the Muse app
     DONE,
     FAILED;
 
-    val busy get() = this == UPLOADING || this == TRANSCRIBING || this == SUMMARIZING
+    val busy get() = this == PREPARING || this == TRANSCRIBING
 }
 
 @Serializable
@@ -39,7 +38,7 @@ data class ActionItem(val text: String, val owner: String = "", val due: String 
 @Serializable
 data class MindNode(val label: String, val children: List<MindNode> = emptyList())
 
-/** One summary of a recording. A recording can have several, one per template, like Plaud. */
+/** One summary of a recording. A recording can have several, one per template, like Plaud. [model] says who wrote it. */
 @Serializable
 data class Summary(
     val template: String,
@@ -56,7 +55,10 @@ data class Summary(
 data class Recording(
     val id: String,
     val title: String,
+    /** Wall-clock time the recording started. */
     val startedAt: Long,
+    /** Wall-clock time it stopped. 0 while it's still recording. Pauses count, so this can be later than start plus length. */
+    val endedAt: Long = 0,
     val durationMs: Long = 0,
     val mic: MicSource = MicSource.EARBUDS,
     val stage: Stage = Stage.RECORDING,
@@ -71,14 +73,23 @@ data class Recording(
     val speakerNames: Map<Int, String> = emptyMap(),
     val summaries: List<Summary> = emptyList(),
     val selectedSummary: Int = 0,
-    val jobId: String = "",
-    /** A template waiting for a new summary on Nexus (set when you ask for another summary). */
+    /** The template whose summary waits on Muse's answer. Blank when nothing waits. */
     val pendingSummary: String = "",
-    val vaultPath: String = "",
+    /** When the transcript was last handed to Muse, so the app can tell you it's waiting there. */
+    val sentToMuseAt: Long = 0,
+    /** Where the Markdown note was saved in your chosen folder, so a new summary updates the same file. */
+    val exportedUri: String = "",
     val imported: Boolean = false,
     val audioFile: String = "audio.aac",
     val titleEdited: Boolean = false,
 ) {
+    /** When it stopped: the saved stop time, or start plus length for recordings made before stop times were kept. 0 if still going. */
+    val stoppedAt: Long get() = when {
+        endedAt > 0 -> endedAt
+        stage != Stage.RECORDING && durationMs > 0 -> startedAt + durationMs
+        else -> 0
+    }
+
     val summary: Summary? get() = summaries.getOrNull(selectedSummary) ?: summaries.lastOrNull()
 
     fun speakerName(n: Int): String = speakerNames[n]?.takeIf { it.isNotBlank() } ?: "Speaker ${n + 1}"

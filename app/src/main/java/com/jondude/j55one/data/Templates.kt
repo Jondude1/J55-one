@@ -57,6 +57,13 @@ object Templates {
             "Summarize a talk or sermon: the main message, the passages or sources referenced, the points made in " +
                 "order, stories used, and practical takeaways.",
         ),
+        Template(
+            "youth-lesson", "Youth lesson", "Big idea, scripture, discussion, what to try this week",
+            "This is a youth group lesson or a talk planning one. Write it up so it can be taught or reviewed: the big idea " +
+                "in one sentence, scripture passages read or mentioned, the main points in order, stories or games used, " +
+                "questions the students asked and how they were answered, discussion questions for small groups, one thing " +
+                "to try this week, and anything to follow up on with a student or a parent.",
+        ),
     )
 
     fun find(id: String, custom: List<Template>): Template =
